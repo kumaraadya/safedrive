@@ -13,6 +13,7 @@ Outputs:
     results/report/tables/*.md and *.csv, results/report/figures/*.png
 """
 import argparse
+from math import comb
 from pathlib import Path
 
 import numpy as np
@@ -48,6 +49,15 @@ def write(df, name, out, floatfmt=None):
 
 def pct(x):
     return round(100 * x, 1)
+
+
+def mcnemar_exact(a, b):
+    """Two-sided exact McNemar p-value for paired booleans a, b (same episodes)."""
+    n01, n10 = int((~a & b).sum()), int((a & ~b).sum())
+    n, k = n01 + n10, min(n01, n10)
+    if n == 0:
+        return 1.0
+    return min(1.0, 2 * sum(comb(n, i) for i in range(k + 1)) / 2 ** n)
 
 
 def main():
@@ -131,6 +141,13 @@ def main():
     rc_on = d[d.controller == "ppo"].groupby(["setting", "roads"]).route_completion.mean().round(2).unstack()
     old_new["PPO-alone route completion first 50"] = rc_on["first 50"].values
     old_new["PPO-alone route completion new 50"] = rc_on["new 50"].values
+    try:                                   # Welch t-test on per-road MPC success (needs scipy)
+        from scipy.stats import ttest_ind
+        road = d[d.controller == "ppo+mpc"].groupby(["setting", "roads", "seed"]).success.mean()
+        old_new["MPC first vs new, Welch p"] = [round(ttest_ind(road.loc[(s, "first 50")], road.loc[(s, "new 50")],
+                                                               equal_var=False).pvalue, 3) for s in old_new.setting]
+    except ImportError:
+        print("(scipy not installed: Welch p-values skipped)")
     write(old_new, "table_first_vs_new_roads", tab)
 
     # ---- Table: closest gap and time-to-collision on drives both PPO alone and the filter finished ----
@@ -166,6 +183,7 @@ def main():
 
     # ---- Table: ablations (ppo_seed0, filter seed 0, first 50 roads per setting) ----
     rows = []
+    ref = m[(m.model == "ppo_seed0") & (m.filter_seed == 0) & (m.seed % 1000 < 50)].set_index(["setting", "seed"]).success
     for tag, label in ABLATIONS:
         if tag == "final":
             a = m[(m.model == "ppo_seed0") & (m.filter_seed == 0) & (m.seed % 1000 < 50)]
@@ -175,8 +193,13 @@ def main():
                 continue
             a = load(f)
         s = a.groupby("setting").success.mean().mul(100).round(1)
+        pval = None
+        if tag != "final":
+            j = pd.concat([ref, a.set_index(["setting", "seed"]).success], axis=1, keys=["r", "a"]).dropna()
+            pval = float("%.3g" % mcnemar_exact(j.r.astype(bool).values, j.a.astype(bool).values))
         rows.append({"Variant": label, "Mean success %": round(100 * a.success.mean(), 1),
                      "A %": s.get("A"), "B %": s.get("B"), "C %": s.get("C"),
+                     "p vs. final (exact McNemar, paired)": pval,
                      "Mean off-road %": round(100 * a.off_road.mean(), 1),
                      "Filter time ms": round(a.filter_ms_mean.mean(), 1), "Episodes": len(a)})
     write(pd.DataFrame(rows), "table_ablations", tab)

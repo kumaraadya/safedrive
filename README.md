@@ -1,6 +1,6 @@
 # SafeDrive: Sampling-Based MPC Safety Filtering for RL Autonomous Driving
 
-MSML642 Robotics final project, University of Maryland. Group 5: FNU Aadya (122247277), Priyanka Sadam (122191822).
+MSML642 Robotics final project, University of Maryland. Group 5: FNU Aadya, Priyanka Sadam.
 
 A PPO driving policy (Stable-Baselines3) drives in the MetaDrive simulator. Between the policy and the car sits a
 sampling-based model predictive (MPC) safety filter: every 0.1 s it builds 37 candidate actions, predicts each one
@@ -101,10 +101,10 @@ Writes `results/report/tables/*.md|csv` and `results/report/figures/*.png`:
 | Success-rule check (route completion, speed change, decision time) | `table_success_rules` |
 | Success per PPO policy | `table_success_per_model` |
 | Paired counts: drives fixed / broken by each filter | `table_paired_counts` |
-| First 50 roads vs. the 50 roads added for the final run | `table_first_vs_new_roads` |
+| First 50 roads vs. the 50 roads added for the final run, with Welch p-values (needs scipy) | `table_first_vs_new_roads` |
 | Closest gap and time-to-collision on drives both versions finished | `table_clearance_ttc` |
 | Phase 2 filter vs. final filter | `table_phase2_vs_final` |
-| Ablations | `table_ablations` |
+| Ablations, with exact McNemar p-values against the final filter (paired episodes) | `table_ablations` |
 | Success-rate figure | `fig_success.png` |
 | Checkpoint validation figure | `fig_checkpoints.png` |
 
@@ -135,8 +135,9 @@ python -m evaluation.run_eval --policy ppo --model results/ppo_seed0.zip --filte
 python -m evaluation.run_eval --policy ppo --model results/ppo_seed0.zip --filters mpc --settings A B C --n 50 --jobs 14 --traffic lane --tag abl_lane
 ```
 
-`--fallback latest --rear all` restores the Phase 2 filter rules (fallback by latest margin violation; check
-vehicles behind in every lane).
+`--fallback latest --rear all` restores the Phase 2 filter rules: fallback based on the latest margin violation,
+while ignoring vehicles behind the ego vehicle in all lanes. (The final filter, `--rear same_lane`, ignores only
+vehicles directly behind in its own lane.)
 
 ### 4. Training the PPO policies from scratch (a few hours each on a laptop CPU)
 
