@@ -1,0 +1,4 @@
+Setting,Route completion alone,Route completion with MPC,Speed change with MPC %,Speed change with baseline %,Filter time mean ms (14 parallel runs),Filter time p95 ms (14 parallel runs)
+A,0.83,0.97,-4.9,-5.0,22.4,35.1
+B,0.24,0.76,-27.1,-29.4,25.7,36.0
+C,0.25,0.78,-20.9,-19.2,25.0,35.0

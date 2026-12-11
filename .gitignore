@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+results/tb/
+results/ckpt/
+results/rollouts.csv
+media/*.mp4
+media/*.gif
+!media/demo_final.mp4

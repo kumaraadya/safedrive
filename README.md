@@ -1,0 +1,212 @@
+# SafeDrive: Sampling-Based MPC Safety Filtering for RL Autonomous Driving
+
+MSML642 Robotics final project, University of Maryland. Group 5: FNU Aadya (122247277), Priyanka Sadam (122191822).
+
+A PPO driving policy (Stable-Baselines3) drives in the MetaDrive simulator. Between the policy and the car sits a
+sampling-based model predictive (MPC) safety filter: every 0.1 s it builds 37 candidate actions, predicts each one
+2 s ahead with a calibrated bicycle model (the action for 0.5 s, then 1.5 s of braking back to the lane centre),
+rejects any that leave the road or come too close to traffic, and executes the safe action closest to what PPO
+proposed. The PPO policy is never retrained.
+
+**Repository:** https://github.com/kumaraadya/safedrive · **Version graded:** tag `v1.0` (see [Version](#version-submitted-for-grading)).
+
+## Results at a glance
+
+Success rate over 100 fixed test roads per setting, mean of 3 PPO policies (the MPC filter also over 3 sampling seeds):
+
+| Setting | PPO alone | + baseline filter | + MPC filter (ours) |
+| --- | --- | --- | --- |
+| A, trained, easy | 61.3% | 68.3% | 96.7% |
+| B, trained, hard | 0.0% | 1.0% | 40.7% |
+| C, never seen in training | 0.0% | 0.3% | 49.9% |
+
+Full tables: `results/report/tables/`. Figures: `results/report/figures/`. Both are rebuilt from the included result
+files by one command (step 1 below).
+
+## Repository layout
+
+```
+envs/settings.py              road settings A, B, C, 15 m/s speed cap, fixed test seeds, environment factory
+learning/train_ppo.py         PPO training on Settings A and B
+scripts/select_checkpoint.py  picks each policy's best checkpoint on validation roads 100-119
+control/collect_rollouts.py   records driving data for calibrating the vehicle model
+control/bicycle.py            calibrated bicycle model (understeer, lateral limit, steering lag) and its fit
+control/lanes.py              vectorized lane geometry used by the filter
+control/mpc_filter.py         the sampling-based MPC safety filter (our method)
+control/baseline_filter.py    rule-based baseline: time-to-collision braking + road-edge steering clamp
+evaluation/run_eval.py        paired evaluation on fixed roads; one CSV row per episode
+evaluation/summarize.py       summary tables with mean and spread across runs
+scripts/find_examples.py      paired counts (fixed / broke) and example roads
+scripts/record_compare.py     side-by-side video: PPO alone vs. PPO + filter on the same road
+scripts/make_report_figures.py  rebuilds every table and figure in the report from the CSVs
+scripts/verify_setup.py       checks versions and that all three settings load
+results/                      trained weights, calibration, evaluation CSVs, report tables and figures
+media/demo_final.mp4          the demo video shown in the presentation
+```
+
+## Setup
+
+Tested on Windows 11 with Python 3.10 (CPU only, no GPU needed). From the folder that will contain both
+`metadrive` and this repository:
+
+```powershell
+py -3.10 -m venv .venv
+.\.venv\Scripts\Activate.ps1                       # Linux/macOS: python3.10 -m venv .venv; source .venv/bin/activate
+python -m pip install --upgrade pip
+git clone https://github.com/metadriverse/metadrive.git --single-branch
+pip install -e .\metadrive                         # MetaDrive 0.4.3
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+git clone https://github.com/kumaraadya/safedrive.git safedrive
+pip install -r safedrive\requirements.txt
+python -m metadrive.pull_asset                     # downloads MetaDrive's 3D assets (needs internet once)
+cd safedrive
+python -m scripts.verify_setup
+```
+
+`requirements.txt` lists the packages and the versions we tested. `requirements-lock.txt` is the complete
+`pip freeze` of the environment that produced the reported results, including the exact MetaDrive commit and
+PyTorch build. To recreate it exactly on Windows:
+`pip install -r requirements-lock.txt --extra-index-url https://download.pytorch.org/whl/cpu`.
+
+All commands below run from inside the `safedrive` folder with the virtual environment active.
+`--jobs` is the number of parallel simulator processes; set it to at most your CPU core count.
+
+## What is included, and what is not
+
+| File | Included | Notes |
+| --- | --- | --- |
+| `results/ppo_seed0.zip`, `results/ppo_seed1_best.zip`, `results/ppo_seed2_best.zip` | yes | the three PPO policies used for every reported result |
+| `results/bicycle_params.json` | yes | the calibrated vehicle model the filter loads (falls back to `control/default_bicycle_params.json`) |
+| `results/eval_*.csv`, `results/checkpoints_seed*.csv` | yes | raw per-episode results behind every table and figure |
+| `results/report/` | yes | tables and figures, rebuilt by step 1 |
+| `media/demo_final.mp4` | yes | demo video (two side-by-side clips joined with title cards) |
+| `results/ckpt/` (intermediate checkpoints), `results/tb/` (TensorBoard logs), `results/rollouts.csv` | no | regenerated by steps 4 and 5 |
+
+No external dataset is needed: all driving data comes from the simulator. The only download is MetaDrive's
+assets (`python -m metadrive.pull_asset`).
+
+## Reproducing the report
+
+### 1. Tables and figures from the included results (seconds, no simulator)
+
+```
+python -m scripts.make_report_figures
+```
+
+Writes `results/report/tables/*.md|csv` and `results/report/figures/*.png`:
+
+| Report item | File |
+| --- | --- |
+| Main results table (success, crashes, off-road, timeouts, route completion, speed, interventions) | `table_main_results` |
+| Success-rule check (route completion, speed change, decision time) | `table_success_rules` |
+| Success per PPO policy | `table_success_per_model` |
+| Paired counts: drives fixed / broken by each filter | `table_paired_counts` |
+| First 50 roads vs. the 50 roads added for the final run | `table_first_vs_new_roads` |
+| Closest gap and time-to-collision on drives both versions finished | `table_clearance_ttc` |
+| Phase 2 filter vs. final filter | `table_phase2_vs_final` |
+| Ablations | `table_ablations` |
+| Success-rate figure | `fig_success.png` |
+| Checkpoint validation figure | `fig_checkpoints.png` |
+
+### 2. Main evaluation with the included policies (about 2 hours with 14 processes)
+
+3 policies x 3 settings x 100 roads x (PPO alone, baseline, MPC filter with 3 sampling seeds) = 4,500 episodes:
+
+```
+python -m evaluation.run_eval --policy ppo --models results/ppo_seed0.zip results/ppo_seed1_best.zip results/ppo_seed2_best.zip --filters none baseline mpc --filter-seeds 0 1 2 --settings A B C --n 100 --jobs 14 --tag final100
+python -m evaluation.summarize --tag final100 --by-model
+python -m scripts.find_examples --tag final100 --counts-only
+python -m scripts.make_report_figures
+```
+
+Every episode runs in a freshly built simulator and the filter's random generator is reseeded per episode, so the
+outcomes do not depend on episode order or on `--jobs`. Re-running reproduces `results/eval_final100.csv`
+outcome for outcome. Timing columns (`filter_ms_*`) depend on the machine and on how many processes share it.
+
+### 3. Phase 2 comparison and ablations (ppo_seed0 unless stated, first 50 roads per setting)
+
+```
+python -m evaluation.run_eval --policy ppo --models results/ppo_seed0.zip results/ppo_seed1_best.zip results/ppo_seed2_best.zip --filters mpc --fallback latest --rear all --settings A B C --n 50 --jobs 14 --tag final_p2filter
+python -m evaluation.run_eval --policy ppo --model results/ppo_seed0.zip --filters mpc --settings A B C --n 50 --jobs 14 --hold 2.0 --tag abl_hold2
+python -m evaluation.run_eval --policy ppo --model results/ppo_seed0.zip --filters mpc --settings A B C --n 50 --jobs 14 --recovery 1.0 --tag abl_rec10
+python -m evaluation.run_eval --policy ppo --model results/ppo_seed0.zip --filters mpc --settings A B C --n 50 --jobs 14 --recovery 2.5 --tag abl_rec25
+python -m evaluation.run_eval --policy ppo --model results/ppo_seed0.zip --filters mpc --settings A B C --n 50 --jobs 14 --samples 8 --tag abl_s8
+python -m evaluation.run_eval --policy ppo --model results/ppo_seed0.zip --filters mpc --settings A B C --n 50 --jobs 14 --samples 48 --tag abl_s48
+python -m evaluation.run_eval --policy ppo --model results/ppo_seed0.zip --filters mpc --settings A B C --n 50 --jobs 14 --traffic lane --tag abl_lane
+```
+
+`--fallback latest --rear all` restores the Phase 2 filter rules (fallback by latest margin violation; check
+vehicles behind in every lane).
+
+### 4. Training the PPO policies from scratch (a few hours each on a laptop CPU)
+
+```
+python -m learning.train_ppo --steps 1000000 --n-envs 4 --seed 0
+python -m learning.train_ppo --steps 1000000 --n-envs 6 --seed 1 --lr-decay
+python -m learning.train_ppo --steps 1000000 --n-envs 6 --seed 2 --lr-decay
+python -m scripts.select_checkpoint --seed 1 --jobs 8
+python -m scripts.select_checkpoint --seed 2 --jobs 8
+```
+
+Training writes `results/ppo_seed<N>.zip` and checkpoints every 100,000 steps to `results/ckpt/`.
+`select_checkpoint` drives every checkpoint from 400,000 steps on (and the final model) on validation roads
+100-119 of Settings A and B, copies the best to `results/ppo_seed<N>_best.zip` and saves
+`results/checkpoints_seed<N>.csv`. Seed 0 was trained earlier with a constant learning rate and its final model
+is used as is. Multi-process training on CPU is not bit-for-bit repeatable across machines, so retrained
+policies will differ slightly; the included weights are the ones behind every reported number.
+
+### 5. Calibrating the vehicle model
+
+```
+python -m control.collect_rollouts --episodes 60
+python -m control.bicycle
+```
+
+Drives 60 calibration episodes on Setting A without traffic (21,638 steps were used), fits the model on 80% of
+them, reports the 2-second prediction error on the rest, and saves `results/bicycle_params.json`.
+
+### 6. Demo videos
+
+```
+python -m scripts.record_compare --setting A --seed 43 --model results/ppo_seed0.zip --filter mpc --filter-seed 0 --max-steps 2000 --out media/final_A43.mp4
+python -m scripts.record_compare --setting C --seed 1037 --model results/ppo_seed0.zip --filter mpc --filter-seed 0 --max-steps 2000 --out media/final_C1037.mp4
+```
+
+## 50 roads, then 100 roads
+
+The evaluation was first run on 50 test roads per setting (A, B: seeds 0-49; C: 1000-1049), with result file
+`results/eval_final.csv` (tag `final`, 2,250 episodes). For the final evaluation we added 50 more roads per setting
+that had never been run before (A, B: 50-99; C: 1050-1099), giving `results/eval_final100.csv` (tag `final100`,
+4,500 episodes). The first 50 roads reproduced exactly: all 2,250 overlapping episodes have identical outcomes.
+All main results in the report use the 100-road file. The Phase 2 comparison (`eval_final_p2filter.csv`) and the
+ablations (`eval_abl_*.csv`) were run on the first 50 roads only. The new roads were added because the last filter
+fixes were found by studying failures on the first test roads of Settings B and C; the report compares the two
+halves to check for overfitting (`table_first_vs_new_roads`).
+
+## Seeds and key parameters
+
+| Item | Value |
+| --- | --- |
+| Settings | A: map `SCS`, traffic 0.05. B: `SCCSC`, traffic 0.15, accident probability 0.5. C: `CSCSCC`, traffic 0.10, accident probability 0.5 |
+| Training roads | Settings A and B, 200 roads each (seeds 0-199), half the workers on each |
+| Validation roads (checkpoint choice) | seeds 100-119 of A and B |
+| Test roads | A and B: seeds 0-99. C: seeds 1000-1099 (never used in training) |
+| Speed cap | 15 m/s; episode limit 1,000 steps of 0.1 s |
+| PPO | `MlpPolicy`, n_steps 1024, batch 256, gamma 0.99, learning rate 3e-4 (seeds 1, 2: linear decay to 0), 1,000,000 steps, MetaDrive's default observation and reward |
+| PPO training seeds | 0, 1, 2 |
+| Filter sampling seeds | 0, 1, 2 (random generator reseeded per episode with road seed + 100000 x filter seed) |
+| Filter candidates | 37: PPO's action, 24 Gaussian samples around it, 8 grid actions, 4 lane-keeping actions |
+| Filter prediction | hold 0.5 s, then 1.5 s recovery (lane-centering steering, throttle -0.3), checked every 0.2 s |
+| Filter margins | road edge 0.4 m beyond the car's half width; objects 0.6 m + 0.8 m per second of look-ahead for moving objects |
+| Baseline filter | brake -0.5 when time-to-collision < 2 s in the path; steering clamp within 0.8 m of the road edge |
+
+## Version submitted for grading
+
+The graded version is the Git tag `v1.0` (a GitHub release of the same name points to it).
+
+## Acknowledgements
+
+Built on [MetaDrive](https://github.com/metadriverse/metadrive) (Apache-2.0),
+[Stable-Baselines3](https://github.com/DLR-RM/stable-baselines3) (MIT) and
+[Gymnasium](https://github.com/Farama-Foundation/Gymnasium) (MIT). Everything in this repository was written by us;
+see the Contribution section of the report for what each part adds.

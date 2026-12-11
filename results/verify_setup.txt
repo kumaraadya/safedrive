@@ -1,0 +1,13 @@
+=== SafeDrive setup check ===
+OS: Windows-10-10.0.26200-SP0
+Python: 3.11.9
+MetaDrive: 0.4.3
+Stable-Baselines3: 2.9.2
+PyTorch: 2.15.0+cpu
+Gymnasium: 1.4.0
+Saved MetaDrive default config to results/default_config.txt
+Setting A: map=SCS, obs shape=(259,), action space=Box(-1.0, 1.0, (2,), float32), 303 steps/s (random actions)
+Setting B: map=SCCSC, obs shape=(259,), action space=Box(-1.0, 1.0, (2,), float32), 93 steps/s (random actions)
+Setting C: map=CSCSCC, obs shape=(259,), action space=Box(-1.0, 1.0, (2,), float32), 139 steps/s (random actions)
+Info keys: ['acceleration', 'action', 'arrive_dest', 'cost', 'crash', 'crash_building', 'crash_human', 'crash_object', 'crash_sidewalk', 'crash_vehicle', 'env_seed', 'episode_energy', 'episode_length', 'episode_reward', 'max_step', 'navigation_command', 'navigation_forward', 'navigation_left', 'navigation_right', 'out_of_road', 'overtake_vehicle_num', 'policy', 'raw_action', 'route_completion', 'steering', 'step_energy', 'step_reward', 'velocity']
+All checks passed.

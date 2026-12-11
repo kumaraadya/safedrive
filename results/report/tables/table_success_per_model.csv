@@ -1,0 +1,10 @@
+setting,model,PPO alone,+ baseline filter,+ MPC filter (ours)
+A,ppo_seed0,74.0,82.0,96.7
+A,ppo_seed1_best,48.0,50.0,96.3
+A,ppo_seed2_best,62.0,73.0,97.0
+B,ppo_seed0,0.0,0.0,37.0
+B,ppo_seed1_best,0.0,0.0,35.0
+B,ppo_seed2_best,0.0,3.0,50.0
+C,ppo_seed0,0.0,1.0,46.0
+C,ppo_seed1_best,0.0,0.0,44.7
+C,ppo_seed2_best,0.0,0.0,59.0

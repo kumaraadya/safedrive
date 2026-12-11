@@ -1,0 +1,2 @@
+setting,controller,runs,episodes,success,crash,off_road,timeout,route_completion,speed_m_s,steer_change,interventions,no_safe,filter_ms,filter_ms_p95
+C,ppo+mpc,1,5,0.8,0.0,0.2,0.0,0.882,10.149,0.091,0.631,0.081,12.313,13.713
